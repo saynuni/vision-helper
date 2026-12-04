@@ -72,13 +72,36 @@
             "scissors": "ножницы", "toothbrush": "зубная щетка"
         };
 
-        function speak(text) {
-            window.speechSynthesis.cancel(); 
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = 'ru-RU';
-            utterance.rate = 1.1;
-            window.speechSynthesis.speak(utterance);
-        }
+let russianVoice = null;
+
+// Функция поиска русского голоса в системе (особенно важно для iPhone)
+function loadRussianVoice() {
+    const voices = window.speechSynthesis.getVoices();
+    // Ищем любой голос с кодом 'ru' или 'ru-RU'
+    russianVoice = voices.find(voice => voice.lang.includes('ru')) || null;
+}
+
+// Загружаем голоса сразу и подписываемся на их обновление (нужно для Safari на iOS)
+loadRussianVoice();
+if (window.speechSynthesis.onvoiceschanged !== undefined) {
+    window.speechSynthesis.onvoiceschanged = loadRussianVoice;
+}
+
+function speak(text) {
+    window.speechSynthesis.cancel(); 
+    const utterance = new SpeechSynthesisUtterance(text);
+    
+    // Если нашли конкретный русский голос — принудительно ставим его
+    if (!russianVoice) loadRussianVoice();
+    if (russianVoice) {
+        utterance.voice = russianVoice;
+    }
+    
+    utterance.lang = 'ru-RU';
+    utterance.rate = 1.05;
+    window.speechSynthesis.speak(utterance);
+}
+
 
         startButton.addEventListener('click', async () => {
             try {

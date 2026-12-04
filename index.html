@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Помощник для незрячих</title>
+    <!-- Подключаем локальные файлы прямо из нашей папки! -->
+    <script src="tf.min.js"></script>
+    <script src="coco-ssd.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body, html {
+            margin: 0; padding: 0; height: 100%; width: 100%;
+            overflow: hidden; background-color: #000000;
+            font-family: Arial, sans-serif;
+        }
+        .full-screen-btn {
+            width: 100%; height: 100%;
+            background-color: #ffffff; color: #000000;
+            border: none; font-size: 22px; line-height: 1.5;
+            padding: 30px; text-align: center; cursor: pointer;
+            display: block; -webkit-appearance: none; appearance: none;
+        }
+        video {
+            display: none; width: 100vw; height: 100vh;
+            object-fit: cover; position: absolute; top: 0; left: 0;
+        }
+        #statusBox {
+            display: none; position: absolute; bottom: 30px;
+            left: 20px; right: 20px;
+            background-color: rgba(0, 0, 0, 0.85); color: #ffffff;
+            padding: 15px; border-radius: 12px; font-size: 18px;
+            text-align: center; z-index: 10;
+            word-wrap: break-word;
+        }
+    </style>
+</head>
+<body>
+
+    <button class="full-screen-btn" id="startBtn">
+        Привет! Этот сайт помогает распознавать предметы. <br><br>
+        Коснитесь экрана в абсолютно любом месте, чтобы активировать камеру. <br><br>
+        Телефон попросит разрешение — пожалуйста, нажмите "Разрешить", чтобы искусственный интеллект начал подсказывать дорогу.
+    </button>
+
+    <video id="webcam" autoplay playsinline></video>
+    <div id="statusBox">Подготовка...</div>
+
+    <script>
+        const startButton = document.getElementById('startBtn');
+        const videoElement = document.getElementById('webcam');
+        const statusBox = document.getElementById('statusBox');
+
+        let model = null;
+        let lastSpokenTime = 0;
+
+        const dictionary = {
+            "person": "человек", "bicycle": "велосипед", "car": "машина",
+            "motorcycle": "мотоцикл", "bus": "автобус", "truck": "грузовик",
+            "traffic light": "светофор", "bench": "скамейка", "bird": "птица",
+            "cat": "кот", "dog": "собака", "backpack": "рюкзак",
+            "umbrella": "зонт", "handbag": "сумка", "suitcase": "чемодан",
+            "bottle": "бутылка", "wine glass": "бокал", "cup": "чашка",
+            "fork": "вилка", "knife": "нож", "spoon": "ложка",
+            "bowl": "миска", "banana": "банан", "apple": "яблоко",
+            "chair": "стул", "couch": "диван", "potted plant": "растение",
+            "bed": "кровать", "dining table": "стол", "toilet": "туалет",
+            "tv": "телевизор", "laptop": "ноутбук", "mouse": "мышь",
+            "remote": "пульт", "keyboard": "клавиатура", "cell phone": "телефон",
+            "microwave": "микроволновка", "oven": "духовка", "refrigerator": "холодильник",
+            "book": "книга", "clock": "часы", "vase": "ваза",
+            "scissors": "ножницы", "toothbrush": "зубная щетка"
+        };
+
+        function speak(text) {
+            window.speechSynthesis.cancel(); 
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'ru-RU';
+            utterance.rate = 1.1;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        startButton.addEventListener('click', async () => {
+            try {
+                speak("Запускаю камеру и загружаю искусственный интеллект.");
+
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } 
+                });
+                
+                videoElement.srcObject = stream;
+                startButton.style.display = "none";
+                videoElement.style.display = "block";
+                statusBox.style.display = "block";
+
+                videoElement.onloadeddata = async () => {
+                    try {
+                        statusBox.innerText = "Настройка нейросети...";
+                        await tf.ready();
+                        model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+                        
+                        statusBox.innerText = "ИИ готов. Наведите камеру на предмет.";
+                        speak("Готово. Наведите камеру на предметы.");
+                        detectFrame();
+                    } catch (err) {
+                        statusBox.innerText = "Ошибка модели: " + err.message;
+                    }
+                };
+                
+            } catch (error) {
+                alert("Не удалось получить доступ к камере: " + error.message);
+            }
+        });
+
+        async function detectFrame() {
+            if (!model) return;
+
+            const predictions = await model.detect(videoElement);
+            const now = Date.now();
+
+            if (predictions.length > 0 && (now - lastSpokenTime > 3500)) {
+                const bestMatch = predictions[0]; 
+                
+                if (bestMatch.score > 0.55) {
+                    const englishName = bestMatch.class;
+                    const russianName = dictionary[englishName] || englishName;
+
+                    const objectWidth = bestMatch.bbox[2];
+                    const videoWidth = videoElement.videoWidth;
+                    const ratio = objectWidth / videoWidth;
+
+                    let distanceText = "";
+                    if (ratio > 0.65) {
+                        distanceText = "очень близко";
+                    } else if (ratio > 0.35) {
+                        distanceText = "в паре метров";
+                    } else {
+                        distanceText = "далеко";
+                    }
+
+                    const finalPhrase = `${russianName}, ${distanceText}`;
+                    statusBox.innerText = finalPhrase.charAt(0).toUpperCase() + finalPhrase.slice(1);
+                    speak(finalPhrase);
+                    
+                    lastSpokenTime = now;
+                }
+            }
+
+            requestAnimationFrame(detectFrame);
+        }
+    </script>
+</body>
+</html>
